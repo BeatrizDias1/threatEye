@@ -1,6 +1,37 @@
 document.addEventListener("DOMContentLoaded", () => {
 
     // ==========================================
+    // 0. FEEDBACK DE FORMULÁRIO (aria-invalid, foco no 1º erro, limpar ao digitar)
+    // ==========================================
+    const sincronizarErros = form => {
+        let primeiro = null;
+        form.querySelectorAll(".input-group").forEach(g => {
+            const erro = g.querySelector(".error-message"), campo = g.querySelector("input");
+            if (!erro || !campo) return;
+            const msg = erro.textContent.trim();
+            if (msg) { campo.setAttribute("aria-invalid", "true"); if (!primeiro) primeiro = campo; }
+            else campo.removeAttribute("aria-invalid");
+        });
+        if (primeiro) primeiro.focus();
+    };
+    ["cadastroForm", "loginForm"].forEach(id => {
+        const form = document.getElementById(id);
+        if (!form) return;
+        form.addEventListener("submit", () => setTimeout(() => sincronizarErros(form), 0));   // depois da validação abaixo
+        form.addEventListener("input", e => {
+            const g = e.target.closest(".input-group"); if (!g) return;
+            const erro = g.querySelector(".error-message"); if (erro) erro.textContent = "";
+            e.target.removeAttribute("aria-invalid");
+        });
+    });
+    const esqueci = document.getElementById("esqueciSenha"), info = document.getElementById("loginInfo");
+    if (esqueci && info) esqueci.addEventListener("click", ev => {
+        ev.preventDefault();
+        info.textContent = "A recuperação de senha não está disponível nesta versão. Cadastre uma nova conta com outro e-mail.";
+        info.hidden = false;
+    });
+
+    // ==========================================
     // 1. LÓGICA DE CADASTRO (cadastro.html)
     // ==========================================
     const cadastroForm = document.getElementById("cadastroForm");
@@ -15,6 +46,15 @@ document.addEventListener("DOMContentLoaded", () => {
         const emailError = document.getElementById("emailError");
         const passwordError = document.getElementById("passwordError");
         const confirmPasswordError = document.getElementById("confirmPasswordError");
+        const termos = document.getElementById("termos");
+        const termosError = document.getElementById("termosError");
+        const cadastroInfo = document.getElementById("cadastroInfo");
+
+        // "Ou continue com": ainda não há integração com esses provedores nesta versão
+        document.querySelectorAll(".btn-social").forEach(btn => btn.addEventListener("click", () => {
+            cadastroInfo.textContent = "O cadastro com " + btn.dataset.provedor + " não está disponível nesta versão. Use o formulário com e-mail.";
+            cadastroInfo.hidden = false;
+        }));
 
         cadastroForm.addEventListener("submit", function(event) {
             event.preventDefault();
@@ -23,6 +63,7 @@ document.addEventListener("DOMContentLoaded", () => {
             emailError.textContent = "";
             passwordError.textContent = "";
             confirmPasswordError.textContent = "";
+            termosError.textContent = "";
 
             const nomeValue = nome.value.trim();
             const emailValue = email.value.trim().toLowerCase();
@@ -59,6 +100,11 @@ document.addEventListener("DOMContentLoaded", () => {
                 isValid = false;
             }
 
+            if (!termos.checked) {
+                termosError.textContent = "Para criar a conta, aceite os Termos de Serviço.";
+                isValid = false;
+            }
+
             if (!isValid) {
                 return;
             }
@@ -77,14 +123,17 @@ document.addEventListener("DOMContentLoaded", () => {
             const novoUsuario = {
                 nome: nomeValue,
                 email: emailValue,
-                senha: passwordValue
+                senha: passwordValue,
+                termosAceitosEm: new Date().toISOString()
             };
 
             usuarios.push(novoUsuario);
             localStorage.setItem("usuarios", JSON.stringify(usuarios));
 
-            alert("Cadastro realizado com sucesso!");
-            window.location.href = "login.html";
+            const ok = document.getElementById("cadastroOk");
+            if (ok) ok.hidden = false;
+            cadastroForm.querySelector(".btn-submit").disabled = true;
+            setTimeout(() => { window.location.href = "login.html"; }, ok ? 1200 : 0);
         });
     }
 
@@ -97,7 +146,6 @@ document.addEventListener("DOMContentLoaded", () => {
     if (loginForm) {
         const password = document.getElementById("password");
         const togglePassword = document.getElementById("togglePassword");
-        const eyeIcon = document.getElementById("eyeIcon");
         const email = document.getElementById("email");
 
         const emailError = document.getElementById("emailError");
@@ -105,15 +153,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
         if (togglePassword) {
             togglePassword.addEventListener("click", function() {
-                if (password.type === "password") {
-                    password.type = "text";
-                    eyeIcon.classList.remove("fa-eye");
-                    eyeIcon.classList.add("fa-eye-slash");
-                } else {
-                    password.type = "password";
-                    eyeIcon.classList.remove("fa-eye-slash");
-                    eyeIcon.classList.add("fa-eye");
-                }
+                const mostrar = password.type === "password";
+                togglePassword.setAttribute("aria-label", mostrar ? "Ocultar senha" : "Mostrar senha");
+                togglePassword.setAttribute("aria-pressed", String(mostrar));
+                password.type = mostrar ? "text" : "password";   // olho aberto = senha visível; fechado = escondida
             });
         }
 
@@ -182,16 +225,35 @@ document.addEventListener("DOMContentLoaded", () => {
     const fileInput = document.getElementById("fileInput");
 
     if (toggleBtn && sidebar && mainContent) {
+        // fundo escuro atrás do menu no celular: clique fora fecha
+        const scrim = document.createElement("div");
+        scrim.className = "nav-scrim"; scrim.hidden = true;
+        document.body.appendChild(scrim);
+        const mobile = () => window.innerWidth <= 768;
+        const sync = () => {
+            const aberto = mobile() ? sidebar.classList.contains("open") : !sidebar.classList.contains("closed");
+            toggleBtn.setAttribute("aria-expanded", String(aberto));
+            scrim.hidden = !(mobile() && sidebar.classList.contains("open"));
+        };
+        const fechaMobile = (devolveFoco) => {
+            if (!sidebar.classList.contains("open")) return;
+            sidebar.classList.remove("open"); sync();
+            if (devolveFoco) toggleBtn.focus();
+        };
         toggleBtn.addEventListener("click", () => {
-            const isMobile = window.innerWidth <= 768;
-
-            if (isMobile) {
+            if (mobile()) {
                 sidebar.classList.toggle("open");
+                if (sidebar.classList.contains("open")) { const p = sidebar.querySelector(".sidebar__item"); if (p) p.focus({ preventScroll: true }); }
             } else {
                 sidebar.classList.toggle("closed");
                 mainContent.classList.toggle("expanded");
             }
+            sync();
         });
+        scrim.addEventListener("click", () => fechaMobile(true));
+        document.addEventListener("keydown", e => { if (e.key === "Escape") fechaMobile(true); });
+        window.addEventListener("resize", () => { if (!mobile()) sidebar.classList.remove("open"); sync(); });
+        sync();
     }
 
     if (navItems.length > 0 && sidebar) {
@@ -228,35 +290,42 @@ document.addEventListener("DOMContentLoaded", () => {
         if (info.length === 2) { info[0].textContent = sessao.nome; info[1].textContent = sessao.email; }
     }
 
+    const ST = window.TEStore ? TEStore.stats() : null;
     const stats = [
-        { t: "Investigações hoje", b: "+12%", c: "t-g", v: 24, s: "Total de artefatos checados" },
-        { t: "IoCs analisados", b: "Ativos", c: "t-p", v: 137, s: "Indicadores catalogados" },
-        { t: "Ameaças críticas", b: "Alta", c: "t-r", v: 8, s: "Requer mitigação imediata", red: true },
-        { t: "Incidentes ativos", b: "Atenção", c: "t-y", v: 3, s: "Equipe SOC engajada" }
+        { v: 24 + (ST ? ST.analises : 0), s: "artefatos checados hoje" },
+        { v: ST ? ST.iocs : 137, s: "IoCs catalogados" },
+        { v: ST ? ST.criticos : 8, s: "indicadores de risco crítico", red: true },
+        { v: window.TEDados ? Object.keys(TEDados.logs).length : 3, s: "incidentes na linha do tempo forense" }
     ];
     const week = [
-        { d: "S", n: "Segunda", v: 62 }, { d: "T", n: "Terça", v: 84 }, { d: "Q", n: "Quarta", v: 70 },
-        { d: "Q", n: "Quinta", v: 108 }, { d: "S", n: "Sexta", v: 92 }, { d: "S", n: "Sábado", v: 142 }, { d: "D", n: "Domingo", v: 118 }
+        { d: "Seg", n: "Segunda", v: 62 }, { d: "Ter", n: "Terça", v: 84 }, { d: "Qua", n: "Quarta", v: 70 },
+        { d: "Qui", n: "Quinta", v: 108 }, { d: "Sex", n: "Sexta", v: 92 }, { d: "Sáb", n: "Sábado", v: 142 }, { d: "Dom", n: "Domingo", v: 118 }
     ];
-    const rows = [
-        { a: "8f14e45f...c21e", t: "SHA-256", r: "Crítico", rc: "p-crit", d: "10:42", s: "Investigando", sc: "s-inv" },
-        { a: "login-secure.update.net", t: "URL / Phishing", r: "Alto", rc: "p-alto", d: "19:07", s: "Concluído", sc: "s-ok" },
-        { a: "cdn-telemetry.io", t: "Domínio", r: "Médio", rc: "p-med", d: "00:37", s: "Concluído", sc: "s-ok" },
-        { a: "185.220.101.42", t: "IP (Tor Exit)", r: "Alto", rc: "p-alto", d: "Ontem", s: "Em Quarentena", sc: "s-q" }
-    ];
+    const nivelSev = { "Crítica": ["Crítico", "crit"], "Alta": ["Alto", "alto"], "Média": ["Médio", "med"], "Baixa": ["Baixo", "ok"] };
+    const salvos = window.TEStore ? TEStore.reports.all().filter(r => r.origem === "sandbox").slice(0, 4).map(r => {
+        const n = nivelSev[r.severidade] || ["Médio", "med"];
+        return { a: r.titulo.length > 28 ? r.titulo.slice(0, 27) + "…" : r.titulo, t: "Sandbox · " + r.id, r: n[0], rc: n[1], d: TEStore.fmtData(r.ts), s: "Salvo", sc: "s-inv" };
+    }) : [];
+    const rows = salvos.concat([
+        { a: "8f14e45f...c21e", t: "SHA-256", r: "Crítico", rc: "crit", d: "10:42", s: "Investigando", sc: "s-inv" },
+        { a: "login-secure.update.net", t: "URL / Phishing", r: "Alto", rc: "alto", d: "19:07", s: "Concluído", sc: "s-ok" },
+        { a: "cdn-telemetry.io", t: "Domínio", r: "Médio", rc: "med", d: "00:37", s: "Concluído", sc: "s-ok" },
+        { a: "185.220.101.42", t: "IP (Tor Exit)", r: "Alto", rc: "alto", d: "Ontem", s: "Em Quarentena", sc: "s-q" }
+    ]).slice(0, 6);
     const $ = id => document.getElementById(id);
 
     statsEl.innerHTML = stats.map(s => `
         <article class="card stat">
-            <div class="top"><span>${s.t}</span><span class="tag ${s.c}">${s.b}</span></div>
             <strong class="${s.red ? "red" : ""}" data-n="${s.v}">0</strong>
             <small>${s.s}</small>
         </article>`).join("");
 
+    const semMovimento = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.querySelectorAll("[data-n]").forEach(el => {
         const end = +el.dataset.n, t0 = performance.now();
+        if (semMovimento) { el.textContent = end; return; }
         const tick = now => {
-            const p = Math.min((now - t0) / 900, 1);
+            const p = Math.min((now - t0) / 500, 1);
             el.textContent = Math.round(end * (1 - Math.pow(1 - p, 3)));
             if (p < 1) requestAnimationFrame(tick);
         };
@@ -265,17 +334,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const max = Math.max(...week.map(w => w.v));
     const peak = week.reduce((a, b) => (b.v > a.v ? b : a));
+    const nf = n => n.toLocaleString("pt-BR");
+    const totalSemana = week.reduce((t, w) => t + w.v, 0);
+    $("chart").setAttribute("role", "group");
+    $("chart").setAttribute("aria-label", `Detecções por dia nos últimos 7 dias. Pico: ${peak.n}, ${nf(peak.v)}. Total da semana: ${nf(totalSemana)}.`);
     $("chart").innerHTML = week.map(w => `
-        <div class="bar ${w === peak ? "peak" : ""}" data-h="${Math.round(w.v / max * 100)}">
-            <em>${w.n}: ${w.v}</em><div class="fill"></div><span>${w.d}</span>
+        <div class="bar ${w === peak ? "peak" : ""}" data-h="${Math.round(w.v / max * 100)}" tabindex="0" role="img" aria-label="${w.n}: ${nf(w.v)} detecções">
+            <em>${w.n}: ${nf(w.v)} detecções</em><b class="bv">${nf(w.v)}</b><div class="fill"></div><span>${w.d}</span>
         </div>`).join("");
-    setTimeout(() => document.querySelectorAll(".bar").forEach(b => b.querySelector(".fill").style.height = b.dataset.h + "%"), 60);
-    $("peak").textContent = `Pico: ${peak.n} (${peak.v} eventos)`;
+    document.querySelectorAll(".bar").forEach(b => b.querySelector(".fill").style.height = b.dataset.h + "%");
+    requestAnimationFrame(() => requestAnimationFrame(() => document.querySelectorAll(".bar").forEach(b => b.classList.add("on"))));
 
     $("tbody").innerHTML = rows.map(r => `
         <tr>
             <td class="mono">${r.a}</td><td>${r.t}</td>
-            <td><span class="pill ${r.rc}">${r.r}</span></td>
+            <td><span class="sev ${r.rc}">${r.r}</span></td>
             <td>${r.d}</td><td class="r ${r.sc}">${r.s}</td>
         </tr>`).join("");
 
@@ -324,16 +397,6 @@ document.addEventListener("DOMContentLoaded", () => {
         timer = setTimeout(() => toast.classList.remove("show"), 2200);
     };
 
-    // Abas: cada card declara em quais abas aparece (data-tabs)
-    const tabs = document.querySelectorAll(".tab");
-    const showTab = name => {
-        tabs.forEach(b => b.classList.toggle("active", b.dataset.tab === name));
-        grid.querySelectorAll("[data-tabs]").forEach(c => c.hidden = !c.dataset.tabs.split(" ").includes(name));
-        grid.querySelectorAll(".set-col").forEach(col => col.hidden = !col.querySelector("[data-tabs]:not([hidden])"));
-        grid.classList.toggle("single", [...grid.children].some(c => c.hidden));
-    };
-    tabs.forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-    showTab("geral");
 
     // Tema claro / escuro / sistema
     const themeBtns = document.querySelectorAll("[data-theme-opt]");
@@ -370,14 +433,13 @@ document.addEventListener("DOMContentLoaded", () => {
     // Perfil
     const sessao = JSON.parse(sessionStorage.getItem("usuarioLogado") || "null");
     const perfil = JSON.parse(get("te-profile", "null")) || {
-        nome: sessao ? sessao.nome : "Analista ThreatEye",
-        email: sessao ? sessao.email : "analista@threateye.sec",
+        nome: (sessao && sessao.nome) || "Analista ThreatEye",
+        email: (sessao && sessao.email) || "analista@threateye.sec",
         cargo: "SOC Lead Tier 3"
     };
     const renderPerfil = () => {
         $("pfNome").value = perfil.nome; $("pfEmail").value = perfil.email; $("pfCargo").value = perfil.cargo;
-        $("pfTitle").textContent = perfil.nome; $("pfMail").textContent = perfil.email;
-        $("pfRole").textContent = perfil.cargo + " • Squad Alpha";
+        $("pfTitle").textContent = perfil.nome;
         $("pfAv").textContent = perfil.nome.split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase();
     };
     renderPerfil();
@@ -480,7 +542,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
 
     const aplicarFiltro = categoria => {
-        tabs.forEach(btn => btn.classList.toggle("active", btn.dataset.bibTab === categoria));
+        tabs.forEach(btn => { const on = btn.dataset.bibTab === categoria; btn.classList.toggle("active", on); btn.setAttribute("aria-selected", String(on)); });
         tbody.querySelectorAll("tr").forEach(tr => {
             const cat = tr.dataset.categoria || "";
             tr.hidden = categoria !== "todos" && cat !== categoria;
@@ -516,9 +578,6 @@ document.addEventListener("DOMContentLoaded", () => {
                 tr.innerHTML = `
                     <td>${item.modulo}</td>
                     <td>${item.artefato}</td>
-                    <td><span class="status ${item.statusClasse}">${item.statusTexto}</span></td>
-                    <td>${item.analista}</td>
-                    <td>${item.hora}</td>
                     <td><button type="button" class="btn-table">${item.acao}</button></td>
                 `;
                 tbody.appendChild(tr);
@@ -541,9 +600,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 return {
                     modulo: cols[0]?.textContent.trim() || "",
                     artefato: cols[1]?.textContent.trim() || "",
-                    status: cols[2]?.textContent.trim() || "",
-                    analista: cols[3]?.textContent.trim() || "",
-                    carimboUtc: cols[4]?.textContent.trim() || ""
+                    acao: cols[2]?.textContent.trim() || ""
                 };
             });
 
@@ -617,103 +674,15 @@ document.addEventListener("DOMContentLoaded", () => {
         });
 
         window.scrollTo({ top: 0, behavior: "smooth" });
+        document.dispatchEvent(new CustomEvent("te:view", { detail: viewName }));
     };
+    window.TEBib = { abrirView, notify: notifyView };
 
     viewButtons.forEach(btn => {
         btn.addEventListener("click", () => abrirView(btn.dataset.bibView));
     });
-
-    // --- Filtros da Timeline ---
-    const tlFilters = document.querySelectorAll("[data-tl-filter]");
-    const tlFeed = document.getElementById("timelineFeed");
-    tlFilters.forEach(btn => {
-        btn.addEventListener("click", () => {
-            tlFilters.forEach(b => b.classList.remove("active"));
-            btn.classList.add("active");
-            const tipo = btn.dataset.tlFilter;
-            if (!tlFeed) return;
-            tlFeed.querySelectorAll(".timeline-item").forEach(item => {
-                item.hidden = tipo !== "todos" && item.dataset.tlType !== tipo;
-            });
-        });
-    });
-
-    const loadMoreTl = document.getElementById("loadMoreTimeline");
-    if (loadMoreTl && tlFeed) {
-        loadMoreTl.addEventListener("click", () => {
-            if (loadMoreTl.dataset.loaded === "1") return notifyView("Todos os eventos recentes já foram carregados.");
-            const extra = document.createElement("article");
-            extra.className = "timeline-item";
-            extra.dataset.tlType = "analise";
-            extra.innerHTML = `
-                <div class="tl-badge info"><i class="fa-solid fa-magnifying-glass-chart"></i></div>
-                <div class="tl-body">
-                    <div class="tl-meta"><span>07:12:44 · Ontem</span><span class="status approved">Concluído</span></div>
-                    <h3>Varredura de Reputação de Domínios</h3>
-                    <p>18 domínios recém-observados no proxy corporativo foram correlacionados sem indícios de C2.</p>
-                    <div class="tl-tags"><span>ID: #74819</span><span>Por: Sistema ThreatEye</span></div>
-                </div>`;
-            tlFeed.appendChild(extra);
-            loadMoreTl.dataset.loaded = "1";
-            notifyView("Eventos anteriores carregados na timeline.");
-        });
-    }
-
-    // --- Busca, Filtros e Copiar na Base de IoCs ---
-    const iocSearch = document.getElementById("iocSearchInput");
-    const iocType = document.getElementById("iocTypeFilter");
-    const iocSev = document.getElementById("iocSeverityFilter");
-    const iocOrigin = document.getElementById("iocOriginFilter");
-    const iocsTbody = document.getElementById("iocsTbody");
-    const iocPageInfo = document.getElementById("iocPageInfo");
-
-    const filtrarIocs = () => {
-        if (!iocsTbody) return;
-        const termo = (iocSearch?.value || "").trim().toLowerCase();
-        const tipo = iocType?.value || "todos";
-        const sev = iocSev?.value || "todos";
-        const orig = iocOrigin?.value || "todos";
-        let visiveis = 0;
-
-        iocsTbody.querySelectorAll("tr").forEach(tr => {
-            const texto = tr.textContent.toLowerCase();
-            const rowTipo = tr.dataset.iocType || "";
-            const rowSev = tr.dataset.iocSev || "";
-            const rowOrig = tr.dataset.iocOrigin || "";
-
-            const match =
-                (!termo || texto.includes(termo)) &&
-                (tipo === "todos" || rowTipo === tipo) &&
-                (sev === "todos" || rowSev === sev) &&
-                (orig === "todos" || rowOrig === orig);
-
-            tr.hidden = !match;
-            if (match) visiveis++;
-        });
-
-        if (iocPageInfo) {
-            iocPageInfo.textContent = `Exibindo ${visiveis} indicador(es) · Página 1 de 1`;
-        }
-    };
-
-    [iocSearch, iocType, iocSev, iocOrigin].forEach(el => {
-        if (el) {
-            el.addEventListener("input", filtrarIocs);
-            el.addEventListener("change", filtrarIocs);
-        }
-    });
-
-    if (iocsTbody) {
-        iocsTbody.addEventListener("click", event => {
-            const btn = event.target.closest(".ioc-copy-btn");
-            if (!btn) return;
-            const val = btn.dataset.iocVal || "";
-            if (navigator.clipboard && val) {
-                navigator.clipboard.writeText(val).catch(() => {});
-            }
-            notifyView(`IoC copiado: ${val}`);
-        });
-    }
+    window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (h) abrirView(h); });
+    setTimeout(() => { const h = location.hash.slice(1); if (h && document.getElementById("view-" + h)) abrirView(h); }, 0);
 
     // --- Novo Relatório ---
     const nrForm = document.getElementById("novoRelatorioForm");
@@ -762,17 +731,18 @@ document.addEventListener("DOMContentLoaded", () => {
             const resumo = document.getElementById("nrResumo").value.trim();
             if (!titulo || !resumo) return notifyView("Preencha o título e o resumo executivo.");
 
-            const grid = document.getElementById("relatoriosGrid");
-            if (grid) {
-                const codigo = `REL-2026-0${Math.floor(91 + Math.random() * 8)}`;
-                const card = document.createElement("article");
-                card.className = "biblioteca-card";
-                card.innerHTML = `
-                    <div class="card-title"><i class="fa-regular fa-file-lines"></i><h2>${codigo} · ${titulo}</h2></div>
-                    <p>${resumo}</p>
-                    <div class="card-info"><span>SEVERIDADE: ${severidade.toUpperCase()}</span><span class="status approved">Publicado</span></div>
-                    <div class="card-footer"><span>Autor: Analista SOC L3 · ${nrIocList?.children.length || 0} IoCs vinculados</span></div>`;
-                grid.prepend(card);
+            if (window.TEStore) {
+                const tlp = { "Crítica": "TLP:RED", "Alta": "TLP:AMBER", "Média": "TLP:GREEN", "Baixa": "TLP:CLEAR" }[severidade] || "TLP:AMBER";
+                const iocs = [...(nrIocList ? nrIocList.children : [])].map(li => {
+                    const m = li.textContent.match(/^\[(.+?)\]\s*(.+?)\s*Remover$/);
+                    return m ? { tipo: m[1], valor: m[2] } : null;
+                }).filter(Boolean);
+                TEStore.reports.add({
+                    titulo, resumo, severidade, tlp, confianca: "Moderada", mitre: (document.getElementById("nrTags")?.value || "").split(",")[0].trim() || "—",
+                    autor: "Analista SOC L3", nIocs: iocs.length, iocs, origem: "manual",
+                    tags: (document.getElementById("nrTags")?.value || "").split(",").map(t => t.trim()).filter(Boolean),
+                    detalhes: document.getElementById("nrDetalhes")?.value.trim() || ""
+                });
             }
 
             nrForm.reset();
@@ -963,861 +933,514 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 });
 
+
 // ==========================================
-// 9. LÓGICA DA TELA DE PERFIL (perfil.html)
+// 9. PERFIL: menu do avatar + janela Conta / Segurança (Figma "Tela 6 - Perfil")
+//    Vale para todas as telas que têm o topo com o usuário (.topbar .user-profile).
+//    Abre pelo avatar do topo (menu) ou pelo item "Perfil" da sidebar (#meu-perfil).
 // ==========================================
 document.addEventListener("DOMContentLoaded", () => {
-    const profileForm = document.getElementById("profileForm");
-    const passwordForm = document.getElementById("passwordForm");
-    const profileShell = document.querySelector(".profile-shell");
-    if (!profileForm && !passwordForm && !profileShell) return;
+    const chip = document.querySelector(".topbar .user-profile");
+    if (!chip) return;
 
-    const $ = (id) => document.getElementById(id);
-    const get = (key, fallback) => getTE(key, fallback);
-    const set = (key, value) => {
-        setTE(key, value);
-        applyVisualPrefs();
+    const get = (k, d) => TE.get(k, d);
+    const set = (k, v) => TE.set(k, v);
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const ic = nome => `<svg class="ti" aria-hidden="true"><use href="#ti-${nome}"/></svg>`;
+    const lerJSON = (raw, fallback) => {
+        try { const v = JSON.parse(raw); return v === null || v === undefined ? fallback : v; } catch { return fallback; }
+    };
+    const lerSessao = () => lerJSON(sessionStorage.getItem("usuarioLogado"), null);
+    const sair = destino => { sessionStorage.clear(); window.location.href = destino; };
+
+    // ---------- Dados do perfil (mesma chave "te-profile" de Configurações) ----------
+    const sessao0 = lerSessao();
+    let perfil = {
+        nome: (sessao0 && sessao0.nome) || "Analista ThreatEye",
+        email: (sessao0 && sessao0.email) || "analista@threateye.sec",
+        cargo: "SOC Lead Tier 3",
+        ...lerJSON(get("te-profile", null), {})
     };
 
+    // ---------- Aviso (toast) ----------
     const toast = document.querySelector(".toast") || (() => {
         const el = document.createElement("div");
         el.className = "toast";
         document.body.appendChild(el);
         return el;
     })();
-
-    let toastTimer;
-    const notify = (message) => {
-        toast.textContent = message;
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    let timer;
+    const notify = msg => {
+        toast.textContent = msg;
         toast.classList.add("show");
-        clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.remove("show"), 2300);
+        clearTimeout(timer);
+        timer = setTimeout(() => toast.classList.remove("show"), 2600);
     };
 
-    const defaults = {
-        nome: "Analista ThreatEye",
-        email: "analista@threateye.sec",
-        cargo: "SOC Lead Tier 3"
-    };
+    // ---------- Estrutura: menu do avatar ----------
+    const menu = document.createElement("div");
+    menu.className = "pf-menu";
+    menu.id = "pfMenu";
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Menu da conta");
+    menu.hidden = true;
+    menu.innerHTML = `
+        <button type="button" class="pf-menu-head" role="menuitem" data-abrir aria-label="Abrir perfil">
+            <span class="pf-av">${ic("user")}</span>
+            <b data-nome></b><small data-email></small>
+        </button>
+        <hr>
+        <span class="pf-menu-label" aria-hidden="true">Conta atual</span>
+        <button type="button" class="pf-item" role="menuitem" data-abrir>
+            <span class="pf-av">${ic("user")}</span>
+            <span class="pf-item-txt"><b data-nome></b><small data-email></small></span>
+        </button>
+        <button type="button" class="pf-item" role="menuitem" data-ir="login.html">${ic("plus")}<span>Adicionar conta</span></button>
+        <hr>
+        <a class="pf-item" role="menuitem" href="configuracoes.html"><span>Configurações</span></a>
+        <button type="button" class="pf-item" role="menuitem" data-sair><span>Sair</span></button>`;
+    document.body.appendChild(menu);
 
-    const loadProfile = () => {
-        try {
-            const raw = get("te-profile", null);
-            const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
-            return parsed && typeof parsed === "object" ? { ...defaults, ...parsed } : { ...defaults };
-        } catch {
-            return { ...defaults };
-        }
-    };
+    // ---------- Estrutura: janela do perfil ----------
+    const overlay = document.createElement("div");
+    overlay.className = "pf-overlay";
+    overlay.id = "pfOverlay";
+    overlay.hidden = true;
+    overlay.innerHTML = `
+        <div class="pf-modal" role="dialog" aria-modal="true" aria-labelledby="pfTitulo">
+            <h2 class="pf-sr" id="pfTitulo">Perfil</h2>
+            <div class="pf-bar">
+                <button type="button" class="pf-back" data-fechar>${ic("arrow-left")}<span>Voltar</span></button>
+                <div class="pf-tabs" role="tablist" aria-label="Seções do perfil">
+                    <button type="button" class="pf-tab" role="tab" id="pfTabConta" data-aba="conta" aria-selected="true" aria-controls="pfConta">Conta</button>
+                    <button type="button" class="pf-tab" role="tab" id="pfTabSeg" data-aba="seguranca" aria-selected="false" aria-controls="pfSeg" tabindex="-1">Segurança</button>
+                </div>
+            </div>
 
-    let profile = loadProfile();
+            <div class="pf-body">
+                <!-- ===== CONTA ===== -->
+                <div class="pf-panel" id="pfConta" role="tabpanel" aria-labelledby="pfTabConta">
+                    <div class="pf-ident">
+                        <div class="pf-av pf-av-lg">${ic("user")}<button type="button" class="pf-badge" id="pfAvatarBtn" aria-label="Alterar avatar">${ic("pencil")}</button></div>
+                        <div class="pf-field" data-campo="nome">
+                            <h3 class="pf-h">Nome</h3>
+                            <p class="pf-val" data-valor></p>
+                            <button type="button" class="pf-link" data-editar aria-expanded="false">Alterar nome</button>
+                            <form class="pf-edit" hidden novalidate>
+                                <label class="pf-sr" for="pfInNome">Nome</label>
+                                <input class="pf-input" id="pfInNome" type="text" autocomplete="name" aria-describedby="pfErrNome">
+                                <span class="error-message" id="pfErrNome"></span>
+                                <div class="pf-actions"><button type="submit" class="pf-btn primary">Salvar</button><button type="button" class="pf-btn" data-cancelar>Cancelar</button></div>
+                            </form>
+                        </div>
+                    </div>
 
-    const initials = (name = "") =>
-        name
-            .trim()
-            .split(/\s+/)
-            .filter(Boolean)
-            .slice(0, 2)
-            .map((word) => word[0])
-            .join("")
-            .toUpperCase() || "AT";
+                    <div class="pf-field" data-campo="email">
+                        <h3 class="pf-h">E-mail</h3>
+                        <p class="pf-val" data-valor></p>
+                        <button type="button" class="pf-link" data-editar aria-expanded="false">Alterar e-mail</button>
+                        <form class="pf-edit" hidden novalidate>
+                            <label class="pf-sr" for="pfInEmail">E-mail</label>
+                            <input class="pf-input" id="pfInEmail" type="email" autocomplete="email" aria-describedby="pfErrEmail">
+                            <span class="error-message" id="pfErrEmail"></span>
+                            <div class="pf-actions"><button type="submit" class="pf-btn primary">Salvar</button><button type="button" class="pf-btn" data-cancelar>Cancelar</button></div>
+                        </form>
+                    </div>
 
-    const renderProfile = () => {
-        const avatar = initials(profile.nome);
-        if ($("nameInput")) $("nameInput").value = profile.nome;
-        if ($("emailInput")) $("emailInput").value = profile.email;
-        if ($("roleInput")) $("roleInput").value = profile.cargo;
-        if ($("profileAvatar")) $("profileAvatar").textContent = avatar;
-        if ($("profileHeading")) $("profileHeading").textContent = profile.nome;
-        if ($("profileRole")) $("profileRole").textContent = `${profile.cargo} · Squad Alpha`;
-        if ($("topAvatar")) $("topAvatar").textContent = avatar;
-        if ($("topName")) $("topName").textContent = profile.nome;
-        if ($("topEmail")) $("topEmail").textContent = profile.email;
-    };
+                    <div class="pf-field" data-campo="idioma">
+                        <h3 class="pf-h">Idioma</h3>
+                        <p class="pf-val" data-valor></p>
+                        <button type="button" class="pf-link" data-editar aria-expanded="false">Alterar idioma</button>
+                        <form class="pf-edit" hidden novalidate>
+                            <label class="pf-sr" for="pfInIdioma">Idioma</label>
+                            <span class="pf-select"><select class="pf-input" id="pfInIdioma"><option>Português (Brasil)</option><option>English (US)</option><option>Español</option></select>${ic("chevron-right")}</span>
+                            <div class="pf-actions"><button type="submit" class="pf-btn primary">Salvar</button><button type="button" class="pf-btn" data-cancelar>Cancelar</button></div>
+                        </form>
+                    </div>
 
-    renderProfile();
+                    <div class="pf-field pf-field-wide">
+                        <h3 class="pf-h"><label for="pfTema">Tema</label></h3>
+                        <span class="pf-select"><select class="pf-input" id="pfTema"><option value="system">Tema do sistema</option><option value="dark">Ametista Dark</option><option value="light">Branco Claro</option></select>${ic("chevron-right")}</span>
+                    </div>
 
-    $("backBtn")?.addEventListener("click", () => notify("Você já está na área principal do perfil."));
-    $("topProfile")?.addEventListener("click", () => notify(`Perfil atual: ${profile.nome}`));
-    $("avatarBtn")?.addEventListener("click", () => notify("O avatar será conectado ao armazenamento da conta em breve."));
+                    <div class="pf-field">
+                        <h3 class="pf-h">Conta</h3>
+                        <button type="button" class="pf-link" id="pfExcluir" aria-expanded="false" aria-controls="pfExcluirBox">Excluir conta</button>
+                        <div class="pf-confirm" id="pfExcluirBox" hidden>
+                            <p>Isso apaga sua conta e seus dados de perfil deste navegador. Essa ação não pode ser desfeita.</p>
+                            <div class="pf-actions"><button type="button" class="pf-btn danger" id="pfExcluirOk">Excluir minha conta</button><button type="button" class="pf-btn" id="pfExcluirNao">Cancelar</button></div>
+                        </div>
+                    </div>
+                </div>
 
-    const tabs = profileShell ? profileShell.querySelectorAll(".tab") : document.querySelectorAll(".tab");
-    const panels = document.querySelectorAll(".tab-panel");
+                <!-- ===== SEGURANÇA ===== -->
+                <div class="pf-panel" id="pfSeg" role="tabpanel" aria-labelledby="pfTabSeg" hidden>
+                    <div class="pf-field">
+                        <h3 class="pf-h">Senha</h3>
+                        <button type="button" class="pf-link" id="pfSenhaBtn" aria-expanded="false" aria-controls="pfSenhaForm">Alterar senha</button>
+                        <form class="pf-edit pf-edit-senha" id="pfSenhaForm" hidden novalidate>
+                            <label class="pf-lab" for="pfSenhaAtual">Senha atual</label>
+                            <input class="pf-input" id="pfSenhaAtual" type="password" autocomplete="current-password" aria-describedby="pfErrAtual">
+                            <span class="error-message" id="pfErrAtual"></span>
+                            <label class="pf-lab" for="pfSenhaNova">Nova senha</label>
+                            <input class="pf-input" id="pfSenhaNova" type="password" autocomplete="new-password" placeholder="Mínimo de 8 caracteres" aria-describedby="pfDica pfErrNova">
+                            <div class="pf-meter" id="pfMedidor" data-level="0" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+                            <small class="pf-dica" id="pfDica">Use uma combinação de letras, números e símbolos.</small>
+                            <span class="error-message" id="pfErrNova"></span>
+                            <label class="pf-lab" for="pfSenhaConf">Confirmar nova senha</label>
+                            <input class="pf-input" id="pfSenhaConf" type="password" autocomplete="new-password" aria-describedby="pfErrConf">
+                            <span class="error-message" id="pfErrConf"></span>
+                            <div class="pf-actions"><button type="submit" class="pf-btn primary">Atualizar senha</button><button type="button" class="pf-btn" id="pfSenhaCancelar">Cancelar</button></div>
+                        </form>
+                        <button type="button" class="pf-link" id="pf2fa">Ative a autenticação de dois fatores</button>
+                    </div>
 
-    tabs.forEach((button) => {
-        button.addEventListener("click", () => {
-            const name = button.dataset.tab;
-            tabs.forEach((tab) => {
-                const selected = tab === button;
-                tab.classList.toggle("active", selected);
-                tab.setAttribute("aria-selected", String(selected));
-            });
-            panels.forEach((panel) => {
-                const active = panel.id === name;
-                panel.hidden = !active;
-                panel.classList.toggle("active", active);
-            });
-        });
-    });
+                    <hr class="pf-rule">
 
-    profileForm?.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const nome = $("nameInput")?.value.trim() || "";
-        const email = ($("emailInput")?.value.trim() || "").toLowerCase();
-        const cargo = $("roleInput")?.value.trim() || defaults.cargo;
+                    <div class="pf-field pf-field-wide">
+                        <h3 class="pf-h">Sessões</h3>
+                        <p class="pf-txt">Todas as suas sessões ativas estão listadas abaixo. Encerre quaisquer sessões que você não reconheça ou nas quais não confie.</p>
+                        <div class="pf-table-wrap">
+                            <table class="pf-sessions">
+                                <thead><tr><th scope="col">Local e IP</th><th scope="col">Sistema operacional e navegador</th><th scope="col">Último acesso</th><th scope="col">Gerenciar</th></tr></thead>
+                                <tbody id="pfSessoes"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(overlay);
 
-        if (!nome || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            return notify("Informe um nome e e-mail válidos.");
-        }
+    const $ = id => document.getElementById(id);
+    const modal = overlay.querySelector(".pf-modal");
 
-        profile = { nome, email, cargo };
-        set("te-profile", JSON.stringify(profile));
-        renderProfile();
-        notify("Alterações salvas com sucesso.");
-    });
-
-    passwordForm?.addEventListener("submit", (event) => {
-        event.preventDefault();
-        const current = $("currentPassword")?.value || "";
-        const next = $("newPassword")?.value || "";
-        const confirm = $("confirmPassword")?.value || "";
-
-        if (!current || next.length < 8 || next !== confirm) {
-            return notify("Confira os campos da nova senha.");
-        }
-
-        set("te-password-updated", new Date().toISOString());
-        event.currentTarget.reset();
-        notify("Senha atualizada com segurança.");
-    });
-
-    const themeButtons = document.querySelectorAll("[data-theme-opt]");
-    const markTheme = () => {
-        const current = get("te-theme", "dark");
-        themeButtons.forEach((button) => {
-            const selected = button.dataset.themeOpt === current;
-            button.classList.toggle("selected", selected);
-            const check = button.querySelector(".option-check");
-            if (check) check.textContent = selected ? "✓" : "";
-        });
-    };
-    themeButtons.forEach((button) => {
-        button.addEventListener("click", () => {
-            set("te-theme", button.dataset.themeOpt);
-            markTheme();
-            notify("Tema atualizado.");
-        });
-    });
-    markTheme();
-
-    const accentButtons = document.querySelectorAll("[data-accent]");
-    const markAccent = () => {
-        const current = String(get("te-accent", "#7e22ce")).toLowerCase();
-        accentButtons.forEach((button) => {
-            button.classList.toggle("selected", button.dataset.accent?.toLowerCase() === current);
-        });
-        if ($("accentPicker")) $("accentPicker").value = current;
-    };
-    accentButtons.forEach((button) => {
-        button.addEventListener("click", () => {
-            set("te-accent", button.dataset.accent);
-            markAccent();
-            notify("Cor de destaque atualizada.");
-        });
-    });
-    $("accentPicker")?.addEventListener("input", (event) => {
-        set("te-accent", event.target.value);
-        markAccent();
-    });
-    markAccent();
-
-    const softToggle = $("softToggle");
-    if (softToggle) {
-        softToggle.checked = get("te-soft", "0") === "1";
-        softToggle.addEventListener("change", (event) => {
-            set("te-soft", event.target.checked ? "1" : "0");
-            notify("Conforto visual atualizado.");
-        });
-    }
-
-    const densityButtons = document.querySelectorAll("[data-density-opt]");
-    const markDensity = () => {
-        const current = get("te-density", "confortavel");
-        densityButtons.forEach((button) => {
-            button.classList.toggle("selected", button.dataset.densityOpt === current);
-        });
-        if ($("densityLabel")) {
-            $("densityLabel").textContent = current === "compacto" ? "COMPACTO" : "CONFORTÁVEL";
-        }
-    };
-    densityButtons.forEach((button) => {
-        button.addEventListener("click", () => {
-            set("te-density", button.dataset.densityOpt);
-            markDensity();
-            notify("Densidade atualizada.");
-        });
-    });
-    markDensity();
-
-    const languageSelect = $("languageSelect");
-    if (languageSelect) {
-        languageSelect.value = get("te-language", "Português (Brasil)");
-        languageSelect.addEventListener("change", (event) => {
-            set("te-language", event.target.value);
-            notify("Idioma salvo neste navegador.");
-        });
-    }
-
-    $("logoutAll")?.addEventListener("click", () => {
-        set("te-sessions-ended", new Date().toISOString());
-        notify("As demais sessões foram desconectadas.");
-    });
-
-    $("exportBtn")?.addEventListener("click", () => {
-        const data = {
-            exportadoEm: new Date().toISOString(),
-            perfil: profile,
-            preferencias: {
-                tema: get("te-theme", "dark"),
-                cor: get("te-accent", "#7e22ce"),
-                fadiga: get("te-soft", "0"),
-                densidade: get("te-density", "confortavel"),
-                idioma: get("te-language", "Português (Brasil)")
-            }
+    // ---------- Preenche os textos (sempre com textContent) ----------
+    const iniciaisIdioma = () => get("te-language", "Português (Brasil)");
+    const atualizarTextos = () => {
+        document.querySelectorAll("#pfMenu [data-nome]").forEach(e => e.textContent = perfil.nome);
+        document.querySelectorAll("#pfMenu [data-email]").forEach(e => e.textContent = perfil.email);
+        const v = {
+            nome: perfil.nome,
+            email: perfil.email,
+            idioma: iniciaisIdioma()
         };
-        const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "auditoria-threateye.json";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-        notify("Dados de auditoria exportados.");
+        overlay.querySelectorAll(".pf-field[data-campo]").forEach(c => { c.querySelector("[data-valor]").textContent = v[c.dataset.campo]; });
+        const nomeTopo = document.querySelector(".topbar .user-info strong");
+        const emailTopo = document.querySelector(".topbar .user-info span");
+        if (nomeTopo && nomeTopo.dataset.pfSync) nomeTopo.textContent = perfil.nome;
+        if (emailTopo && emailTopo.dataset.pfSync) emailTopo.textContent = perfil.email;
+    };
+    atualizarTextos();
+
+    // ---------- Abrir / fechar o menu do avatar ----------
+    chip.setAttribute("role", "button");
+    chip.setAttribute("aria-haspopup", "menu");
+    chip.setAttribute("aria-expanded", "false");
+    chip.setAttribute("aria-controls", "pfMenu");
+
+    const menuItens = () => [...menu.querySelectorAll('[role="menuitem"]')];
+    const fecharMenu = (devolverFoco) => {
+        if (menu.hidden) return;
+        menu.hidden = true;
+        chip.setAttribute("aria-expanded", "false");
+        if (devolverFoco) chip.focus();
+    };
+    const abrirMenu = () => {
+        menu.hidden = false;
+        chip.setAttribute("aria-expanded", "true");
+        menuItens()[0].focus();
+    };
+    chip.addEventListener("click", e => { e.preventDefault(); menu.hidden ? abrirMenu() : fecharMenu(true); });
+    chip.addEventListener("keydown", e => { if (e.key === "ArrowDown") { e.preventDefault(); if (menu.hidden) abrirMenu(); } });
+    document.addEventListener("click", e => { if (!menu.hidden && !menu.contains(e.target) && !chip.contains(e.target)) fecharMenu(false); });
+    menu.addEventListener("keydown", e => {
+        const itens = menuItens(), i = itens.indexOf(document.activeElement);
+        if (e.key === "ArrowDown") { e.preventDefault(); itens[(i + 1) % itens.length].focus(); }
+        else if (e.key === "ArrowUp") { e.preventDefault(); itens[(i - 1 + itens.length) % itens.length].focus(); }
+        else if (e.key === "Escape") { e.stopPropagation(); fecharMenu(true); }
+        else if (e.key === "Tab") fecharMenu(false);
     });
+    menu.addEventListener("click", e => {
+        const alvo = e.target.closest("[data-abrir], [data-ir], [data-sair]");
+        if (!alvo) return;
+        if (alvo.hasAttribute("data-sair")) return sair("login.html");
+        if (alvo.dataset.ir) { window.location.href = alvo.dataset.ir; return; }
+        fecharMenu(false);
+        abrirJanela("conta", e.detail === 0 ? chip : null);   // foco volta ao topo só se abriu pelo teclado
+    });
+
+    // ---------- Abrir / fechar a janela ----------
+    let gatilho = null;
+    const abas = [...overlay.querySelectorAll(".pf-tab")];
+    const paineis = [...overlay.querySelectorAll(".pf-panel")];
+    const trocarAba = (nome, focar) => {
+        abas.forEach(t => {
+            const on = t.dataset.aba === nome;
+            t.setAttribute("aria-selected", String(on));
+            t.tabIndex = on ? 0 : -1;
+            if (on && focar) t.focus();
+        });
+        paineis.forEach(p => { p.hidden = p.getAttribute("aria-labelledby") !== (nome === "conta" ? "pfTabConta" : "pfTabSeg"); });
+    };
+    abas.forEach((t, i) => {
+        t.addEventListener("click", () => trocarAba(t.dataset.aba));
+        t.addEventListener("keydown", e => {
+            const alvo = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: abas.length - 1 }[e.key];
+            if (alvo === undefined) return;
+            e.preventDefault();
+            trocarAba(abas[(alvo + abas.length) % abas.length].dataset.aba, true);
+        });
+    });
+
+    const focaveis = () => [...modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter(el => !el.disabled && !el.closest("[hidden]") && el.tabIndex !== -1);
+
+    function abrirJanela(aba, origem) {
+        gatilho = origem || null;
+        overlay.hidden = false;
+        document.documentElement.classList.add("pf-travado");
+        trocarAba(aba || "conta");
+        const ativa = abas.find(t => t.getAttribute("aria-selected") === "true");
+        ativa.focus();
+    }
+    function fecharJanela() {
+        if (overlay.hidden) return;
+        overlay.hidden = true;
+        document.documentElement.classList.remove("pf-travado");
+        fecharTodasEdicoes();
+        if (location.hash === "#meu-perfil") history.replaceState(null, "", location.pathname + location.search);
+        // Teclado: devolve o foco ao botão que abriu. Mouse: não deixa o item da sidebar "marcado"
+        if (gatilho && document.contains(gatilho)) gatilho.focus();
+        else if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        // O navegador mantém o :hover no item que estava sob o mouse; solta no primeiro movimento
+        const raiz = document.documentElement;
+        raiz.classList.add("pf-sem-hover");
+        window.addEventListener("mousemove", () => raiz.classList.remove("pf-sem-hover"), { once: true });
+    }
+    overlay.addEventListener("mousedown", e => { if (e.target === overlay) fecharJanela(); });
+    overlay.querySelector("[data-fechar]").addEventListener("click", fecharJanela);
+    document.addEventListener("keydown", e => {
+        if (overlay.hidden) return;
+        if (e.key === "Escape") { e.preventDefault(); fecharJanela(); }
+        else if (e.key === "Tab") {
+            const lista = focaveis();
+            if (!lista.length) return;
+            const primeiro = lista[0], ultimo = lista[lista.length - 1];
+            if (e.shiftKey && document.activeElement === primeiro) { e.preventDefault(); ultimo.focus(); }
+            else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primeiro.focus(); }
+        }
+    });
+
+    // Item "Perfil" da sidebar (e qualquer link para #meu-perfil)
+    document.querySelectorAll('a[href$="#meu-perfil"]').forEach(a => {
+        a.addEventListener("click", e => { e.preventDefault(); abrirJanela("conta", e.detail === 0 ? a : null); });
+    });
+    if (location.hash === "#meu-perfil") abrirJanela("conta", null);
+    window.addEventListener("hashchange", () => { if (location.hash === "#meu-perfil" && overlay.hidden) abrirJanela("conta", null); });
+
+    // ---------- Edição de nome, e-mail e idioma ----------
+    const setErro = (campo, erroId, msg) => {
+        $(erroId).textContent = msg || "";
+        if (msg) campo.setAttribute("aria-invalid", "true"); else campo.removeAttribute("aria-invalid");
+    };
+    const abrirEdicao = campo => {
+        const form = campo.querySelector(".pf-edit"), link = campo.querySelector("[data-editar]");
+        form.hidden = false; link.hidden = true; link.setAttribute("aria-expanded", "true");
+        const entrada = form.querySelector("input, select");
+        entrada.value = campo.dataset.campo === "idioma" ? iniciaisIdioma() : perfil[campo.dataset.campo];
+        entrada.focus();
+    };
+    const fecharEdicao = (campo, devolverFoco) => {
+        const form = campo.querySelector(".pf-edit"), link = campo.querySelector("[data-editar]");
+        form.hidden = true; link.hidden = false; link.setAttribute("aria-expanded", "false");
+        form.querySelectorAll("[aria-invalid]").forEach(i => i.removeAttribute("aria-invalid"));
+        form.querySelectorAll(".error-message").forEach(s => s.textContent = "");
+        if (devolverFoco) link.focus();
+    };
+    const fecharTodasEdicoes = () => {
+        overlay.querySelectorAll(".pf-field[data-campo]").forEach(c => fecharEdicao(c, false));
+        fecharSenha(false);
+        $("pfExcluirBox").hidden = true; $("pfExcluir").setAttribute("aria-expanded", "false");
+    };
+
+    // Guarda nome/e-mail no perfil, no cadastro (login) e na sessão
+    const salvarConta = (nome, email) => {
+        const sessao = lerSessao();
+        const usuarios = lerJSON(localStorage.getItem("usuarios"), []);
+        const i = sessao ? usuarios.findIndex(u => u.email === sessao.email) : -1;
+        if (i >= 0 && usuarios.some((u, j) => j !== i && u.email === email)) return "Este e-mail já está em uso.";
+        if (i >= 0) {
+            usuarios[i] = { ...usuarios[i], nome, email };
+            localStorage.setItem("usuarios", JSON.stringify(usuarios));
+        }
+        if (sessao) sessionStorage.setItem("usuarioLogado", JSON.stringify({ nome, email }));
+        perfil = { ...perfil, nome, email };
+        set("te-profile", JSON.stringify(perfil));
+        return "";
+    };
+
+    overlay.querySelectorAll(".pf-field[data-campo]").forEach(campo => {
+        campo.querySelector("[data-editar]").addEventListener("click", () => abrirEdicao(campo));
+        campo.querySelector("[data-cancelar]").addEventListener("click", () => fecharEdicao(campo, true));
+        campo.querySelector(".pf-edit").addEventListener("submit", e => {
+            e.preventDefault();
+            const tipo = campo.dataset.campo, entrada = campo.querySelector("input, select");
+            const valor = entrada.value.trim();
+            if (tipo === "nome") {
+                if (!valor) return setErro(entrada, "pfErrNome", "Informe seu nome."), entrada.focus();
+                const erro = salvarConta(valor, perfil.email);
+                if (erro) return setErro(entrada, "pfErrNome", erro);
+            } else if (tipo === "email") {
+                const email = valor.toLowerCase();
+                if (!email) return setErro(entrada, "pfErrEmail", "Informe seu e-mail."), entrada.focus();
+                if (!EMAIL_RE.test(email)) return setErro(entrada, "pfErrEmail", "Digite um e-mail válido."), entrada.focus();
+                const erro = salvarConta(perfil.nome, email);
+                if (erro) return setErro(entrada, "pfErrEmail", erro), entrada.focus();
+            } else {
+                set("te-language", valor);
+            }
+            atualizarTextos();
+            fecharEdicao(campo, true);
+            notify("Alterações salvas.");
+        });
+    });
+    // O texto do topo só acompanha o perfil se a página já mostrava o nome/e-mail do usuário
+    document.querySelectorAll(".topbar .user-info strong, .topbar .user-info span").forEach(el => { el.dataset.pfSync = "1"; });
+
+    $("pfAvatarBtn").addEventListener("click", () => notify("O avatar será conectado ao armazenamento da conta em breve."));
+
+    // ---------- Tema ----------
+    const temaSel = $("pfTema");
+    temaSel.value = get("te-theme", "dark");
+    temaSel.addEventListener("change", () => { set("te-theme", temaSel.value); notify("Tema atualizado."); });
+
+    // ---------- Excluir conta ----------
+    $("pfExcluir").addEventListener("click", () => {
+        const caixa = $("pfExcluirBox");
+        caixa.hidden = !caixa.hidden;
+        $("pfExcluir").setAttribute("aria-expanded", String(!caixa.hidden));
+        if (!caixa.hidden) $("pfExcluirNao").focus();
+    });
+    $("pfExcluirNao").addEventListener("click", () => {
+        $("pfExcluirBox").hidden = true;
+        $("pfExcluir").setAttribute("aria-expanded", "false");
+        $("pfExcluir").focus();
+    });
+    $("pfExcluirOk").addEventListener("click", () => {
+        const sessao = lerSessao();
+        if (sessao) {
+            const restantes = lerJSON(localStorage.getItem("usuarios"), []).filter(u => u.email !== sessao.email);
+            localStorage.setItem("usuarios", JSON.stringify(restantes));
+        }
+        try { localStorage.removeItem("te-profile"); } catch (e) {}
+        sair("cadastro.html");
+    });
+
+    // ---------- Segurança: senha ----------
+    const medidor = $("pfMedidor"), dica = $("pfDica"), DICA = dica.textContent;
+    const NIVEIS = ["", "Fraca", "Razoável", "Boa", "Forte"];
+    const forca = s => {
+        if (!s) return 0;
+        let n = 0;
+        if (s.length >= 8) n++;
+        if (/[a-z]/.test(s) && /[A-Z]/.test(s)) n++;
+        if (/\d/.test(s)) n++;
+        if (/[^A-Za-z0-9]/.test(s)) n++;
+        return s.length < 8 ? Math.min(n, 1) : Math.max(n, 1);
+    };
+    const senhaForm = $("pfSenhaForm");
+    function fecharSenha(devolverFoco) {
+        senhaForm.hidden = true;
+        $("pfSenhaBtn").hidden = false;
+        $("pfSenhaBtn").setAttribute("aria-expanded", "false");
+        senhaForm.reset();
+        medidor.dataset.level = "0";
+        dica.textContent = DICA;
+        senhaForm.querySelectorAll("[aria-invalid]").forEach(i => i.removeAttribute("aria-invalid"));
+        senhaForm.querySelectorAll(".error-message").forEach(s => s.textContent = "");
+        if (devolverFoco) $("pfSenhaBtn").focus();
+    }
+    $("pfSenhaBtn").addEventListener("click", () => {
+        senhaForm.hidden = false;
+        $("pfSenhaBtn").hidden = true;
+        $("pfSenhaBtn").setAttribute("aria-expanded", "true");
+        $("pfSenhaAtual").focus();
+    });
+    $("pfSenhaCancelar").addEventListener("click", () => fecharSenha(true));
+    $("pfSenhaNova").addEventListener("input", e => {
+        const nivel = forca(e.target.value);
+        medidor.dataset.level = String(nivel);
+        dica.textContent = nivel ? `Força da senha: ${NIVEIS[nivel]}. ${DICA}` : DICA;
+    });
+    senhaForm.addEventListener("submit", e => {
+        e.preventDefault();
+        const campoAtual = $("pfSenhaAtual"), campoNova = $("pfSenhaNova"), campoConf = $("pfSenhaConf");
+        const atual = campoAtual.value, nova = campoNova.value, conf = campoConf.value;
+        setErro(campoAtual, "pfErrAtual", atual ? "" : "Informe sua senha atual.");
+        setErro(campoNova, "pfErrNova", nova.length < 8 ? "A senha deve ter pelo menos 8 caracteres." : (nova === atual ? "A nova senha deve ser diferente da atual." : ""));
+        setErro(campoConf, "pfErrConf", !conf ? "Confirme a nova senha." : (conf !== nova ? "As senhas não são iguais." : ""));
+        const invalido = [campoAtual, campoNova, campoConf].find(c => c.getAttribute("aria-invalid"));
+        if (invalido) return invalido.focus();
+
+        const sessao = lerSessao();
+        const usuarios = lerJSON(localStorage.getItem("usuarios"), []);
+        const i = sessao ? usuarios.findIndex(u => u.email === sessao.email) : -1;
+        if (i < 0) return setErro(campoAtual, "pfErrAtual", "Entre com sua conta para alterar a senha."), campoAtual.focus();
+        if (usuarios[i].senha !== atual) return setErro(campoAtual, "pfErrAtual", "Senha atual incorreta."), campoAtual.focus();
+
+        usuarios[i].senha = nova;
+        localStorage.setItem("usuarios", JSON.stringify(usuarios));
+        set("te-password-updated", new Date().toISOString());
+        fecharSenha(true);
+        notify("Senha atualizada com sucesso.");
+    });
+    $("pf2fa").addEventListener("click", () => notify("A autenticação de dois fatores ainda não está disponível neste protótipo."));
+
+    // ---------- Segurança: sessões (dados de exemplo) ----------
+    let sessoes = [
+        { local: "Rua do Príncipe, Brasil", ip: "203.0.113.24", so: "Windows", nav: "Chrome", acesso: "Há 12 minutos", criada: "Criada há 1 hora", atual: true },
+        { local: "Rua do Príncipe, Brasil", ip: "198.51.100.7", so: "Windows", nav: "Chrome", acesso: "Há 12 minutos", criada: "Criada há 1 hora", atual: false }
+    ];
+    const tbody = $("pfSessoes");
+    const celula = (...linhas) => {
+        const td = document.createElement("td");
+        linhas.forEach((t, i) => { const el = document.createElement(i ? "small" : "span"); el.textContent = t; td.appendChild(el); });
+        return td;
+    };
+    const renderSessoes = () => {
+        tbody.textContent = "";
+        sessoes.forEach((s, i) => {
+            const tr = document.createElement("tr");
+            const textoLocal = celula(s.local, `Fazer login · ${s.ip}`);   // <td> com duas linhas
+            const loc = document.createElement("td");
+            const caixa = document.createElement("div");
+            caixa.className = "pf-loc";
+            caixa.insertAdjacentHTML("afterbegin", ic("monitor"));
+            const txt = document.createElement("div");
+            while (textoLocal.firstChild) txt.appendChild(textoLocal.firstChild);
+            caixa.appendChild(txt);
+            loc.appendChild(caixa);
+            tr.append(loc, celula(s.so, s.nav), celula(s.acesso, s.criada));
+            const acao = document.createElement("td");
+            if (s.atual) { acao.textContent = "Atual"; }
+            else {
+                const b = document.createElement("button");
+                b.type = "button"; b.className = "pf-sair"; b.textContent = "Sair";
+                b.setAttribute("aria-label", `Encerrar sessão em ${s.local} (${s.ip})`);
+                b.addEventListener("click", () => {
+                    sessoes.splice(i, 1);
+                    renderSessoes();
+                    notify("Sessão encerrada.");
+                    $("pfTabSeg").focus();
+                });
+                acao.appendChild(b);
+            }
+            tr.appendChild(acao);
+            tbody.appendChild(tr);
+        });
+    };
+    renderSessoes();
 });
-
-/* ================= ESPECIFICIDADES DE PERFIL (perfil.html) ================= */
-.profile-shell {
-  max-width: 1100px;
-  background: var(--bg-dark);
-  border: 1px solid var(--border-glass);
-  border-radius: 18px;
-  padding: 16px;
-  box-shadow: 0 16px 60px rgba(8, 2, 18, 0.18);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.profile-topline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 18px;
-  margin-bottom: 17px;
-}
-
-.back-btn,
-.text-btn {
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  cursor: pointer;
-  font-size: 11px;
-}
-
-.back-btn:hover,
-.text-btn:hover {
-  color: var(--accent-light);
-}
-
-.text-btn {
-  font-size: 10px;
-  color: var(--accent-light);
-}
-
-.profile-grid,
-.security-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-  gap: 16px;
-  align-items: start;
-}
-
-.profile-column,
-.security-column {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.profile-card {
-  background: var(--inset);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 18px;
-}
-
-.card-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.card-heading h2 {
-  font-size: 14px;
-  margin-top: 5px;
-}
-
-.status-chip,
-.value-tag {
-  font-family: "JetBrains Mono", ui-monospace, monospace;
-  font-size: 9px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1px solid rgba(var(--accent-rgb), 0.5);
-  background: rgba(var(--accent-rgb), 0.16);
-  color: var(--accent-light);
-  white-space: nowrap;
-}
-
-.status-chip.secure {
-  color: #34d399;
-  border-color: rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.12);
-}
-
-html[data-theme="light"] .status-chip.secure {
-  color: #047857;
-}
-
-.identity {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-  margin: 11px 0 21px;
-}
-
-.profile-avatar {
-  position: relative;
-  width: 58px;
-  height: 58px;
-  border-radius: 16px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(135deg, var(--accent-purple), #d04bff);
-  color: #fff;
-  font-size: 17px;
-  font-weight: 700;
-  box-shadow: 0 8px 20px rgba(var(--accent-rgb), 0.3);
-}
-
-.profile-avatar::after {
-  content: "";
-  position: absolute;
-  right: -3px;
-  bottom: -3px;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #10b981;
-  border: 2px solid var(--bg-dark);
-}
-
-.identity h3 {
-  font-size: 14px;
-}
-
-.identity p {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin: 4px 0 6px;
-}
-
-.profile-card label {
-  display: block;
-  color: var(--text-muted);
-  font-size: 11px;
-  margin-bottom: 13px;
-}
-
-.profile-card input:not([type="color"]):not([type="checkbox"]),
-.profile-card select {
-  width: 100%;
-  height: 42px;
-  margin-top: 7px;
-  padding: 0 13px;
-  border-radius: 9px;
-  border: 1px solid var(--border-glass);
-  background: var(--input-bg);
-  color: var(--text-main);
-  outline: none;
-  font-size: 11px;
-}
-
-.profile-card input:focus,
-.profile-card select:focus {
-  border-color: var(--accent-purple);
-  box-shadow: 0 0 12px rgba(var(--accent-rgb), 0.25);
-}
-
-.profile-card select option {
-  background: var(--bg-main);
-  color: var(--text-main);
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 5px;
-}
-
-.preference-row,
-.density-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-}
-
-.preference-row strong,
-.density-row strong {
-  font-size: 11px;
-  display: block;
-}
-
-.preference-row small,
-.density-row small {
-  font-size: 10px;
-  color: var(--text-muted);
-  display: block;
-  margin-top: 4px;
-  line-height: 1.35;
-}
-
-/* Switch (.switch usado no perfil.html) */
-.profile-shell .switch {
-  margin: 0;
-  position: relative;
-  width: 40px;
-  height: 22px;
-  flex: none;
-  cursor: pointer;
-}
-
-.profile-shell .switch input {
-  position: absolute;
-  opacity: 0;
-  margin: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-  z-index: 1;
-}
-
-.profile-shell .switch span {
-  display: block;
-  width: 40px;
-  height: 22px;
-  background: rgba(128, 128, 128, 0.4);
-  border-radius: 99px;
-  transition: background 0.2s ease;
-}
-
-.profile-shell .switch span::after {
-  content: "";
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  background: #fff;
-  border-radius: 50%;
-  transition: transform 0.2s ease;
-}
-
-.profile-shell .switch input:checked + span {
-  background: var(--accent-purple);
-}
-
-.profile-shell .switch input:checked + span::after {
-  transform: translateX(18px);
-}
-
-/* Cards de Tema (.theme-options / .theme-option) */
-.profile-shell .theme-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
-}
-
-.profile-shell .theme-option {
-  position: relative;
-  text-align: left;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--card-in);
-  padding: 11px;
-  color: var(--text-main);
-  cursor: pointer;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
-}
-
-.profile-shell .theme-option:hover {
-  border-color: rgba(var(--accent-rgb), 0.5);
-}
-
-.profile-shell .theme-option.selected {
-  border: 2px solid var(--accent-purple);
-  padding: 10px;
-  background: rgba(var(--accent-rgb), 0.14);
-}
-
-.profile-shell .theme-option strong {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-
-.profile-shell .theme-option small {
-  display: block;
-  font-size: 9px;
-  color: var(--text-muted);
-  margin-top: 8px;
-  line-height: 1.35;
-}
-
-.profile-shell .option-check {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  border: 1px solid var(--border-glass);
-  font-size: 10px;
-  line-height: 14px;
-  text-align: center;
-  color: #fff;
-}
-
-.profile-shell .theme-option.selected .option-check {
-  background: var(--accent-purple);
-  border-color: var(--accent-purple);
-}
-
-.profile-shell .preview {
-  height: 28px;
-  display: block;
-  border-radius: 7px;
-  border: 1px solid rgba(128, 128, 128, 0.25);
-  position: relative;
-  overflow: hidden;
-}
-
-.profile-shell .preview::before {
-  content: "";
-  position: absolute;
-  left: 8px;
-  top: 10px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent-purple);
-}
-
-.profile-shell .preview::after {
-  content: "";
-  position: absolute;
-  left: 21px;
-  right: 8px;
-  top: 11px;
-  height: 5px;
-  border-radius: 4px;
-  background: rgba(128, 128, 128, 0.38);
-}
-
-.profile-shell .dark-preview {
-  background: #1c112b;
-}
-
-.profile-shell .light-preview {
-  background: #ffffff;
-}
-
-.profile-shell .system-preview {
-  background: linear-gradient(90deg, #1c112b 50%, #ffffff 50%);
-}
-
-/* Densidade (.segmented) */
-.profile-shell .segmented {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--card-in);
-  flex: none;
-}
-
-.profile-shell .segmented button {
-  border: 0;
-  background: none;
-  color: var(--text-muted);
-  padding: 6px 11px;
-  border-radius: 6px;
-  font-size: 10px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.profile-shell .segmented button.selected {
-  background: var(--accent-purple);
-  color: #fff;
-}
-
-/* Cor de destaque (.color-dots / .color-dot / .custom-color) */
-.profile-shell .accent-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.profile-shell .color-dots {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-
-.profile-shell .color-dot {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.15);
-  background: var(--dot, var(--accent-purple));
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  cursor: pointer;
-  flex: none;
-}
-
-.profile-shell .color-dot.selected {
-  outline-color: var(--text-main);
-}
-
-.profile-shell .custom-color {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 10px;
-  color: var(--text-muted);
-  cursor: pointer;
-  width: auto;
-}
-
-.profile-shell .custom-color input[type="color"] {
-  width: 34px;
-  height: 30px;
-  min-width: 34px;
-  padding: 2px;
-  margin: 0;
-  border-radius: 8px;
-  border: 1px solid var(--border-glass);
-  background: var(--input-bg);
-  cursor: pointer;
-}
-
-/* Nota rápida, segurança e sessões */
-.quick-note {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  background: linear-gradient(135deg, rgba(var(--accent-rgb), 0.25), var(--inset));
-}
-
-.note-icon,
-.security-icon,
-.session-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: grid;
-  place-items: center;
-  background: rgba(var(--accent-rgb), 0.22);
-  color: var(--accent-light);
-  font-size: 17px;
-  flex: none;
-}
-
-.quick-note strong {
-  font-size: 11px;
-}
-
-.quick-note p {
-  font-size: 10px;
-  color: var(--text-muted);
-  line-height: 1.45;
-  margin-top: 4px;
-}
-
-.security-feature,
-.session {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 11px 0;
-  border-top: 1px solid var(--line);
-}
-
-.security-feature div:nth-child(2),
-.session div:nth-child(2) {
-  flex: 1;
-}
-
-.security-feature strong,
-.session strong {
-  font-size: 11px;
-  display: block;
-}
-
-.security-feature small,
-.session small,
-.helper {
-  font-size: 10px;
-  color: var(--text-muted);
-  display: block;
-  margin-top: 4px;
-}
-
-.icon-btn {
-  margin-left: auto;
-  background: none;
-  border: 0;
-  color: var(--text-muted);
-  font-size: 18px;
-  cursor: pointer;
-}
-
-.icon-btn:hover {
-  color: var(--accent-light);
-}
-
-/* Botões específicos do perfil (.danger-btn e .ghost-btn) */
-.profile-shell .danger-btn,
-.profile-shell .ghost-btn {
-  margin-top: 15px;
-  padding: 9px 13px;
-  border-radius: 9px;
-  background: none;
-  border: 1px solid rgba(225, 29, 72, 0.5);
-  color: #fb7185;
-  font-size: 10px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.profile-shell .danger-btn:hover {
-  background: rgba(225, 29, 72, 0.12);
-}
-
-.profile-shell .ghost-btn {
-  margin: 0;
-  border-color: var(--border-glass);
-  color: var(--text-main);
-}
-
-.profile-shell .ghost-btn:hover {
-  background: rgba(var(--accent-rgb), 0.12);
-}
-
-.password-meter {
-  display: flex;
-  gap: 4px;
-  margin-top: -6px;
-}
-
-.password-meter span {
-  height: 3px;
-  flex: 1;
-  border-radius: 3px;
-  background: var(--line);
-}
-
-.password-meter span:first-child {
-  background: var(--accent-purple);
-}
-
-.profile-footer {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--line);
-  margin-top: 17px;
-  padding-top: 14px;
-}
-
-.profile-footer small {
-  color: var(--text-muted);
-  font-size: 10px;
-}
-
-.tab-panel[hidden] {
-  display: none !important;
-}
-
-html[data-density="compacto"] .profile-card {
-  padding: 14px;
-}
-
-html[data-density="compacto"] .profile-column,
-html[data-density="compacto"] .security-column {
-  gap: 11px;
-}
-
-@media (max-width: 950px) {
-  .profile-grid,
-  .security-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (max-width: 768px) {
-  .profile-shell {
-    padding: 10px;
-  }
-
-  .profile-topline {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .profile-shell .theme-options {
-    grid-template-columns: 1fr;
-  }
-
-  .profile-shell .accent-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .profile-footer {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .profile-footer .ghost-btn {
-    width: 100%;
-  }
-}
